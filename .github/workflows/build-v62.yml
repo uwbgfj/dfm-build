@@ -578,6 +578,13 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/stat_enoent.py"
 
+      # readdir 隐藏 + stat ENOENT 之后还有 open 这一层：非 root 打开会拿到
+      # -EACCES，检测方据此知道"文件存在但没权限"。补上后 cat/open 也是 ENOENT。
+      - name: proc 条目 open 返回 ENOENT
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          python3 "$GITHUB_WORKSPACE/hide_proc_open.py"
+
       - name: 隐藏 su 与 /data/adb（stat/access 返回 ENOENT）
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
