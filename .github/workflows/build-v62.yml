@@ -844,12 +844,42 @@ jobs:
         if: inputs.ksu_mode != '禁用KSU'
         working-directory: ${{ env.KERNEL_ROOT }}
         run: |
-          for d in drivers/kernelsu drivers/kernelsu/feature; do
-            if [ -d "$d" ] && [ -f "$d/Makefile" ]; then
-              grep -q 'Wno-unused-variable' "$d/Makefile" || \
-                echo 'ccflags-y += -Wno-unused-variable' >> "$d/Makefile"
-              echo "patched $d/Makefile"
+          set -e
+          # 内核树在 $KERNEL_ROOT/common；drivers/kernelsu 是指向
+          # $KERNEL_ROOT/KernelSU/kernel 的软链，feature/ 没有独立 Makefile，
+          # 所有编译规则都写在 kernel/Makefile 里。
+          # 这里直接在源文件头部下 clang 诊断 pragma（编译单元级，必然生效），
+          # 再补 Makefile ccflags 兜底。注意必须先 realpath，避免 mv 掉软链。
+          files=""
+          for p in common/drivers/kernelsu/feature/selinux_hide.c \
+                   KernelSU/kernel/feature/selinux_hide.c; do
+            if [ -f "$p" ]; then files="$files $(realpath "$p")"; fi
+          done
+          if [ -z "$files" ]; then
+            echo "::error::未找到 selinux_hide.c，KernelSU 集成结构可能已变化"
+            find . -maxdepth 5 -name 'selinux_hide.c' || true
+            exit 1
+          fi
+          for f in $files; do
+            if ! grep -q 'Wunused-variable' "$f"; then
+              {
+                echo '#pragma clang diagnostic ignored "-Wunused-variable"'
+                echo '#pragma clang diagnostic ignored "-Wunused-but-set-variable"'
+                cat "$f"
+              } > "$f.new" && mv "$f.new" "$f"
+              echo "pragma 已注入: $f"
+            else
+              echo "pragma 已存在: $f"
             fi
+            head -2 "$f"
+          done
+          for m in common/drivers/kernelsu/Makefile KernelSU/kernel/Makefile; do
+            [ -f "$m" ] || continue
+            if ! grep -q 'Wno-unused-variable' "$m"; then
+              printf '\n# 压制上游 selinux_hide.c 未使用变量（CONFIG_WERROR=y 下致命）\nccflags-y += -Wno-unused-variable\nsubdir-ccflags-y += -Wno-unused-variable\n' >> "$m"
+            fi
+            echo "Makefile 兜底: $m"
+            tail -3 "$m"
           done
 
       - name: 应用 SUSFS 补丁
