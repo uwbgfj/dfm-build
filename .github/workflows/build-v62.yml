@@ -837,6 +837,21 @@ jobs:
         working-directory: ${{ env.KERNEL_ROOT }}
         run: bash "$GITHUB_WORKSPACE/scripts/sukisu_compat/apply.sh" KernelSU
 
+      # KSU 2026-11-29 22:47 的上游提交在 feature/selinux_hide.c 里留下 3 个未使用变量，
+      # 遇到 CONFIG_WERROR=y 直接编译失败。这里只对 kernelsu 目录关掉该警告，
+      # 不影响内核其它部分；上游修复后可删。
+      - name: 压制 KSU selinux_hide 未使用变量警告
+        if: inputs.ksu_mode != '禁用KSU'
+        working-directory: ${{ env.KERNEL_ROOT }}
+        run: |
+          for d in drivers/kernelsu drivers/kernelsu/feature; do
+            if [ -d "$d" ] && [ -f "$d/Makefile" ]; then
+              grep -q 'Wno-unused-variable' "$d/Makefile" || \
+                echo 'ccflags-y += -Wno-unused-variable' >> "$d/Makefile"
+              echo "patched $d/Makefile"
+            fi
+          done
+
       - name: 应用 SUSFS 补丁
         if: inputs.enable_susfs && env.SUSFS_SKIPPED != 'true'
         working-directory: ${{ env.KERNEL_ROOT }}
