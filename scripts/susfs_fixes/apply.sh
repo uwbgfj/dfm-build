@@ -80,10 +80,14 @@ verify_finasu_native_susfs() {
     || { echo "::error::FinaSU setuid_hook.c 缺少三参数 ksu_handle_setresuid（上游结构可能已变化）" >&2; exit 1; }
 
   # my_* 符号已全局导出（6.6/6.12 主补丁在 security/selinux/{hooks,selinuxfs}.c 内联调用）
-  for SYM in my_write_context my_write_access my_setprocattr; do
+  for SYM in my_write_context my_write_access; do
     grep -qE "^(ssize_t|int) $SYM\(" "$FINASU_KSU/feature/selinux_hide.c" \
       || { echo "::error::FinaSU selinux_hide.c 未全局导出 $SYM（SUSFS 内联 SELinux 钩子将无法链接）" >&2; exit 1; }
   done
+  # 33241+ 上游给 my_setprocattr 加了 KSU_SETPROCATTR_LINKAGE + __nocfi 修饰，符号名不变；
+  # 放宽匹配但保留全局导出校验（去掉 static、且在 .c 里真实定义）
+  grep -qE "(^|[[:space:]])(ssize_t|int)[[:space:]]+(__nocfi[[:space:]]+)?my_setprocattr[[:space:]]*\(" "$FINASU_KSU/feature/selinux_hide.c" \
+    || { echo "::error::FinaSU selinux_hide.c 未全局导出 my_setprocattr（SUSFS 内联 SELinux 钩子将无法链接）" >&2; exit 1; }
 
   # susfs_init() 由驱动 init 原生调用
   grep -q 'susfs_init();' "$FINASU_KSU/core/init.c" \
